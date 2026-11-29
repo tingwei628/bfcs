@@ -99,7 +99,13 @@ internal sealed class BrainfuckGenerator
 
     private static void Main()
     {
-        Console.Write(new BrainfuckGenerator().Generate());
+        const int lineWidth = 100;
+        string source = new BrainfuckGenerator().Generate().TrimEnd('\n');
+        for (int offset = 0; offset < source.Length; offset += lineWidth)
+        {
+            Console.Write(source.Substring(offset, Math.Min(lineWidth, source.Length - offset)));
+            Console.Write('\n');
+        }
     }
 
     private void At(int cell)
