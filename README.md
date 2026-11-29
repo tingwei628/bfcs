@@ -44,6 +44,40 @@ Run from the repository root. Stop if a command fails.
 `Bootstrap/Generator/Program.cs` writes Brainfuck instructions that print CIL.
 Running the generator saves that compiler as `compiler.bf`.
 
+```mermaid
+flowchart TD
+    Generator["C# generator: Program.cs"] -->|"build and run"| Source["compiler.bf"]
+
+    subgraph Stage1["Stage 1 — seed"]
+        Seed["Original C# BFC runs compiler.bf"] -->|"emits"| IL1["stage1.il"]
+        IL1 -->|"ILAsm"| Compiler1["stage1.dll"]
+    end
+    Source -->|"program to run"| Seed
+    Source -->|"source on standard input"| Seed
+
+    subgraph Stage2["Stage 2 — self-compile"]
+        Compiler1 -->|"emits"| IL2["stage2.il"]
+        IL2 -->|"ILAsm"| Compiler2["stage2.dll"]
+    end
+    Source -->|"source on standard input"| Compiler1
+
+    subgraph Stage3["Stage 3 — verify"]
+        Compiler2 -->|"emits"| IL3["stage3.il"]
+        IL1 -.-> Compare["cmp: all three IL files match"]
+        IL2 -.-> Compare
+        IL3 -.-> Compare
+    end
+    Source -->|"source on standard input"| Compiler2
+
+    Compiler2 -->|"compiles hello_world.bf and mandelbrot.bf"| SampleIL["sample .il"]
+    SampleIL -->|"ILAsm"| SampleDLL["sample .dll"]
+    SampleDLL -->|"dotnet"| Output["Compare output with the original BFC"]
+```
+
+Every stage reads the same `compiler.bf` source. After stage 1, the generated
+compiler assemblies perform the translation. Matching IL verifies reproducible
+self-compilation, and matching sample output checks program behavior.
+
 ```sh
 dotnet build Bootstrap/Generator/Generator.csproj -c Release
 dotnet build Compiler/BFC.csproj
