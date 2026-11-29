@@ -36,91 +36,56 @@ Accessing a negative cell exits with an error.
 
 ### Self-hosted CIL compiler
 
-On Linux, install the .NET 8 SDK and .NET ILAsm for your architecture.
-For Linux x64, ILAsm is available in the
-[`runtime.linux-x64.Microsoft.NETCore.ILAsm` package](https://www.nuget.org/packages/runtime.linux-x64.Microsoft.NETCore.ILAsm/8.0.0).
-Put its `ilasm` executable on `PATH`. Run the following commands from the
-repository root, checking that each command succeeds before continuing.
+Linux prerequisites: .NET 8 SDK and .NET ILAsm on `PATH`.
+[ILAsm for Linux x64](https://www.nuget.org/packages/runtime.linux-x64.Microsoft.NETCore.ILAsm/8.0.0).
 
-#### Generate compiler.bf
+Run from the repository root. Stop if a command fails.
 
-Build the C# generator, then run it and save its standard output.
+`Bootstrap/Generator/Program.cs` writes Brainfuck instructions that print CIL.
+Running the generator saves that compiler as `compiler.bf`.
 
 ```sh
 dotnet build Bootstrap/Generator/Generator.csproj -c Release
+dotnet build Compiler/BFC.csproj
 mkdir bootstrap-out
 dotnet Bootstrap/Generator/bin/Release/net8.0/Generator.dll > bootstrap-out/compiler.bf
 cp Bootstrap/runtimeconfig.json bootstrap-out/
-dotnet build Compiler/BFC.csproj
+cd bootstrap-out
+
+# Stage 1: run compiler.bf using the original BFC.
+DOTNET_ROLL_FORWARD=Major dotnet ../Compiler/bin/Debug/netcoreapp3.1/BFC.dll compiler.bf < compiler.bf > stage1.il
+ilasm -quiet -exe -output=stage1.dll stage1.il
+cp runtimeconfig.json stage1.runtimeconfig.json
+
+# Stage 2: use stage1 to compile itself.
+dotnet stage1.dll < compiler.bf > stage2.il
+cmp stage1.il stage2.il
+ilasm -quiet -exe -output=stage2.dll stage2.il
+cp runtimeconfig.json stage2.runtimeconfig.json
+
+# Stage 3: confirm identical output from stage2.
+dotnet stage2.dll < compiler.bf > stage3.il
+cmp stage2.il stage3.il
+
+# Compile Hello World and Mandelbrot, then compare with the original BFC.
+for name in hello_world mandelbrot; do
+    dotnet stage2.dll < "../Compiler/test/$name.bf" > "$name.il"
+    ilasm -quiet -exe "-output=$name.dll" "$name.il"
+    cp runtimeconfig.json "$name.runtimeconfig.json"
+    dotnet "$name.dll" > "$name.out"
+    DOTNET_ROLL_FORWARD=Major dotnet ../Compiler/bin/Debug/netcoreapp3.1/BFC.dll         "../Compiler/test/$name.bf" > "$name.expected"
+    cmp "$name.expected" "$name.out"
+done
+cat hello_world.out
+cat mandelbrot.out
 ```
 
-[`Bootstrap/Generator/Program.cs`](Bootstrap/Generator/Program.cs) contains a
-table of CIL templates. Its `PrintText` method turns each template into
-Brainfuck instructions that print that text. `Generate` combines those
-instructions with input reading, command matching, and loop-label handling.
-Running this C# program writes the complete Brainfuck compiler source to
-`compiler.bf`.
+Each stage completes when its commands succeed. Successful `cmp` commands
+print nothing and return 0. The final comparisons verify both sample programs.
 
-When `compiler.bf` later reads `+`, it prints the CIL for loading the current
-cell, adding one, and storing it. For `[` and `]`, it emits paired labels and
-branches. The original C# BFC runs this generated compiler in stage 1.
-
-#### Stage 1
-
-Run the generated compiler on its own source using the original BFC, then
-assemble the CIL it produces.
-
-```sh
-DOTNET_ROLL_FORWARD=Major dotnet Compiler/bin/Debug/netcoreapp3.1/BFC.dll   bootstrap-out/compiler.bf < bootstrap-out/compiler.bf > bootstrap-out/stage1.il
-ilasm -quiet -exe -output=bootstrap-out/stage1.dll bootstrap-out/stage1.il
-```
-
-Stage 1 is complete when both commands succeed and `stage1.dll` exists.
-
-#### Stage 2
-
-Use `stage1.dll` to compile the same Brainfuck source again. The runtime
-configuration selects .NET 8 for these generated assemblies.
-
-```sh
-dotnet exec --runtimeconfig bootstrap-out/runtimeconfig.json bootstrap-out/stage1.dll   < bootstrap-out/compiler.bf > bootstrap-out/stage2.il
-cmp bootstrap-out/stage1.il bootstrap-out/stage2.il
-ilasm -quiet -exe -output=bootstrap-out/stage2.dll bootstrap-out/stage2.il
-```
-
-Stage 2 is complete when the commands succeed. A successful `cmp` prints
-nothing and exits with status 0, confirming byte-for-byte identical CIL.
-
-#### Stage 3
-
-Verify that `stage2.dll` also reproduces the same CIL.
-
-```sh
-dotnet exec --runtimeconfig bootstrap-out/runtimeconfig.json bootstrap-out/stage2.dll   < bootstrap-out/compiler.bf > bootstrap-out/stage3.il
-cmp bootstrap-out/stage2.il bootstrap-out/stage3.il
-```
-
-A successful comparison confirms that the self-compilation output has
-stabilized. Finally, use this compiler to build and run a separate program.
-
-```sh
-dotnet exec --runtimeconfig bootstrap-out/runtimeconfig.json bootstrap-out/stage2.dll   < Compiler/test/hello_world.bf > bootstrap-out/hello.il
-ilasm -quiet -exe -output=bootstrap-out/hello.dll bootstrap-out/hello.il
-cp Bootstrap/runtimeconfig.json bootstrap-out/hello.runtimeconfig.json
-dotnet bootstrap-out/hello.dll > bootstrap-out/hello.out
-printf 'Hello World!\n' > bootstrap-out/hello.expected
-cmp bootstrap-out/hello.expected bootstrap-out/hello.out
-cat bootstrap-out/hello.out
-```
-
-Stage 3 is complete when both comparisons succeed and the program prints
-`Hello World!`. To compile another Brainfuck program, replace the input
-path and output names in the last block.
-
-The generated compiler supports the eight Brainfuck commands, nested loops,
-eight-bit cells, and a tape that grows to the right. Source byte 255 ends
-compilation. Generated programs use byte I/O and store 255 at EOF. ILAsm
-rejects generated CIL with unmatched brackets.
+The generated compiler uses eight-bit cells, byte I/O, and a tape that grows
+rightward. Source byte 255 ends compilation. Generated programs store 255 at
+EOF. ILAsm rejects unmatched brackets.
 
 ## Brainfuck Interpreter in C#
 
