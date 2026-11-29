@@ -36,8 +36,49 @@ Accessing a negative cell exits with an error.
 
 ### Self-hosted CIL compiler
 
-Build a Brainfuck compiler written in Brainfuck and verify the bootstrap
-stages with the [CIL bootstrap package](Bootstrap/README.md).
+On Linux, install the .NET 8 SDK and put .NET ILAsm on `PATH`. From the
+repository root, build the original BFC and run the bootstrap into a new
+directory.
+
+```sh
+dotnet build Compiler/BFC.csproj
+DOTNET_ROLL_FORWARD=Major sh Bootstrap/bootstrap.sh bootstrap-out \
+  dotnet Compiler/bin/Debug/netcoreapp3.1/BFC.dll
+```
+
+When you see `Bootstrap complete`, the new compiler is ready. The script has
+checked that all three stages emit identical CIL and that the new compiler
+can build a separate program that prints `Hello World!`.
+
+Use `bfc` to compile a Brainfuck file, then run the resulting assembly.
+
+```sh
+./bootstrap-out/bfc Compiler/test/hello_world.bf -o hello.dll
+dotnet hello.dll
+```
+
+#### How `Program.cs` creates `compiler.bf`
+
+The bootstrap script builds and runs the C# generator in
+[`Bootstrap/Generator/Program.cs`](Bootstrap/Generator/Program.cs), then saves
+its standard output as `bootstrap-out/compiler.bf`. To see that step by
+itself, run the generator directly.
+
+```sh
+dotnet run --project Bootstrap/Generator > compiler.bf
+```
+
+The generator uses a table of CIL templates to write the source of
+`compiler.bf`. Its `PrintText` method turns each template into Brainfuck
+instructions that print that text. When `compiler.bf` later reads a `+`, it
+prints the CIL for loading the current cell, adding one, and storing it.
+For `[` and `]`, it emits paired labels and branches. The
+original BFC runs `compiler.bf` in the first stage. After bootstrapping,
+`bfc` uses `stage2.dll` to translate other Brainfuck files and calls ILAsm to
+assemble the result.
+
+See the [bootstrap details](Bootstrap/README.md) for ILAsm setup and the
+individual stage checks.
 
 ## Brainfuck Interpreter in C#
 
