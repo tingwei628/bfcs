@@ -42,14 +42,20 @@ Linux prerequisites: .NET 8 SDK and .NET ILAsm on `PATH`.
 Run from the repository root. Stop if a command fails.
 
 `Bootstrap/Generator/Program.cs` writes Brainfuck instructions that print CIL.
-Running the generator saves that compiler as `compiler.bf`.
+The generated source is checked in as [`Bootstrap/bfc.bf`](Bootstrap/bfc.bf).
+To regenerate it, build and run the generator.
+
+```sh
+dotnet build Bootstrap/Generator/Generator.csproj -c Release
+dotnet Bootstrap/Generator/bin/Release/net8.0/Generator.dll > Bootstrap/bfc.bf
+```
 
 ```mermaid
 flowchart TD
-    Generator["C# generator: Program.cs"] -->|"build and run"| Source["compiler.bf"]
+    Generator["C# generator: Program.cs"] -->|"build and run"| Source["bfc.bf"]
 
     subgraph Stage1["Stage 1 — seed"]
-        Seed["Original C# BFC runs compiler.bf"] -->|"emits"| IL1["stage1.il"]
+        Seed["Original C# BFC runs bfc.bf"] -->|"emits"| IL1["stage1.il"]
         IL1 -->|"ILAsm"| Compiler1["stage1.dll"]
     end
     Source -->|"program to run"| Seed
@@ -74,31 +80,30 @@ flowchart TD
     SampleDLL -->|"dotnet"| Output["Compare output with the original BFC"]
 ```
 
-Every stage reads the same `compiler.bf` source. After stage 1, the generated
+Every stage reads the same `bfc.bf` source. After stage 1, the generated
 compiler assemblies perform the translation. Matching IL verifies reproducible
 self-compilation, and matching sample output checks program behavior.
 
 ```sh
-dotnet build Bootstrap/Generator/Generator.csproj -c Release
 dotnet build Compiler/BFC.csproj
 mkdir bootstrap-out
-dotnet Bootstrap/Generator/bin/Release/net8.0/Generator.dll > bootstrap-out/compiler.bf
+cp Bootstrap/bfc.bf bootstrap-out/
 cp Bootstrap/runtimeconfig.json bootstrap-out/
 cd bootstrap-out
 
-# Stage 1: run compiler.bf using the original BFC.
-DOTNET_ROLL_FORWARD=Major dotnet ../Compiler/bin/Debug/netcoreapp3.1/BFC.dll compiler.bf < compiler.bf > stage1.il
+# Stage 1: run bfc.bf using the original BFC.
+DOTNET_ROLL_FORWARD=Major dotnet ../Compiler/bin/Debug/netcoreapp3.1/BFC.dll bfc.bf < bfc.bf > stage1.il
 ilasm -quiet -exe -output=stage1.dll stage1.il
 cp runtimeconfig.json stage1.runtimeconfig.json
 
 # Stage 2: use stage1 to compile itself.
-dotnet stage1.dll < compiler.bf > stage2.il
+dotnet stage1.dll < bfc.bf > stage2.il
 cmp stage1.il stage2.il
 ilasm -quiet -exe -output=stage2.dll stage2.il
 cp runtimeconfig.json stage2.runtimeconfig.json
 
 # Stage 3: confirm identical output from stage2.
-dotnet stage2.dll < compiler.bf > stage3.il
+dotnet stage2.dll < bfc.bf > stage3.il
 cmp stage2.il stage3.il
 
 # Compile Hello World and Mandelbrot, then compare with the original BFC.
