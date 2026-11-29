@@ -34,6 +34,11 @@ The native executable uses byte I/O and wraps cells modulo 256. End of input
 stores 255. The tape grows when a program accesses a new cell on the right.
 Accessing a negative cell exits with an error.
 
+### Self-hosted CIL compiler
+
+Build a Brainfuck compiler written in Brainfuck and verify the bootstrap
+stages with the [CIL bootstrap package](Bootstrap/README.md).
+
 ## Brainfuck Interpreter in C#
 
 Build the interpreter "bfi"
